@@ -1,0 +1,178 @@
+name: Build Android APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Fahfile APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Setup Android SDK Environment & Licenses
+        run: |
+          echo "Menyiapkan environment Android SDK..."
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+          if [ ! -d "$ANDROID_HOME" ]; then
+            echo "::error::Direktori Android SDK tidak ditemukan di $ANDROID_HOME"
+            exit 1
+          fi
+
+          mkdir -p "$ANDROID_HOME/licenses"
+
+          SDKMANAGER=""
+          if [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          else
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+          fi
+
+          if [ -n "$SDKMANAGER" ] && [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null || true
+            echo "Lisensi Android SDK diproses melalui sdkmanager."
+          else
+            echo "::warning::sdkmanager tidak ditemukan; mengandalkan lisensi SDK bawaan runner."
+          fi
+
+      - name: Prepare .env and Debug Keystore
+        run: |
+          echo "Memeriksa file konfigurasi build (.env & debug.keystore)..."
+
+          if [ ! -f ".env" ]; then
+            if [ -f ".env.example" ]; then
+              cp .env.example .env
+              echo "File .env dibuat dari .env.example untuk Secrets Gradle Plugin."
+            else
+              touch .env
+              echo "File .env kosong dibuat."
+            fi
+          fi
+
+          if [ ! -f "debug.keystore" ]; then
+            if [ -f "debug.keystore.base64" ]; then
+              base64 -d debug.keystore.base64 > debug.keystore
+              echo "debug.keystore berhasil direkonstruksi dari debug.keystore.base64."
+            else
+              echo "Membuat debug.keystore baru dengan keytool..."
+              keytool -genkeypair -v \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+              echo "debug.keystore berhasil dibuat."
+            fi
+          fi
+
+      - name: Prepare Gradle Runner
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+            echo "Menggunakan Gradle Wrapper (./gradlew)."
+          elif command -v gradle >/dev/null 2>&1; then
+            echo "GRADLE_CMD=gradle" >> "$GITHUB_ENV"
+            echo "Menggunakan Gradle CLI ($(gradle --version | grep -E '^Gradle ' || echo 'terpasang'))."
+          else
+            echo "::error::Baik ./gradlew maupun perintah gradle tidak tersedia."
+            exit 1
+          fi
+
+      - name: Build Debug APK with Gradle
+        run: |
+          echo "Memulai kompilasi :app:assembleDebug untuk SIPENDUK..."
+          "$GRADLE_CMD" :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --stacktrace \
+            -Pandroid.builder.sdkDownload=true
+
+      - name: Collect APK Files
+        run: |
+          echo "Mengumpulkan file APK hasil build..."
+          mkdir -p build-apks
+
+          if [ ! -d "app/build/outputs/apk" ]; then
+            echo "::error::Direktori app/build/outputs/apk tidak ditemukan."
+            exit 1
+          fi
+
+          while IFS= read -r -d '' apk; do
+            base="$(basename "$apk")"
+            target="build-apks/$base"
+            if [ -e "$target" ]; then
+              rel="${apk#app/build/outputs/apk/}"
+              safe_name="${rel//\//_}"
+              cp -v "$apk" "build-apks/$safe_name"
+            else
+              cp -v "$apk" "$target"
+            fi
+          done < <(find app/build/outputs/apk -name "*.apk" -type f -print0)
+
+          APK_COUNT=$(find build-apks -maxdepth 1 -type f -name "*.apk" | wc -l)
+
+          if [ "$APK_COUNT" -eq 0 ]; then
+            echo "::error::Tidak ada file APK yang ditemukan setelah :app:assembleDebug!"
+            exit 1
+          fi
+
+          echo "Ditemukan $APK_COUNT file APK:"
+          ls -lh build-apks/
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fahfile-debug-apk
+          path: build-apks/*.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Print Build Diagnostics on Failure
+        if: failure()
+        run: |
+          echo "=============================================="
+          echo "BUILD GAGAL - DETAIL DIAGNOSTIK"
+          echo "=============================================="
+          echo "Versi Java:"
+          java -version || true
+          echo "----------------------------------------------"
+          echo "Versi Gradle:"
+          if [ -n "${GRADLE_CMD:-}" ]; then
+            "$GRADLE_CMD" --version || true
+          fi
+          echo "----------------------------------------------"
+          echo "Daftar File Direktori Root:"
+          ls -la
+          echo "----------------------------------------------"
+          echo "Daftar File app/:"
+          ls -la app/ || true
+          echo "----------------------------------------------"
+          echo "Isi app/build/outputs (jika ada):"
+          find app/build/outputs -maxdepth 4 2>/dev/null || true
+          echo "=============================================="
