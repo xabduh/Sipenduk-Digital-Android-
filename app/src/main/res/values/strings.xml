@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">SIPENDUK</string>
+    <string name="loading_app">Memuat SIPENDUK Digital...</string>
+    <string name="offline_title">Koneksi Internet Terputus</string>
+    <string name="offline_description">SIPENDUK Digital memerlukan koneksi internet untuk memuat sistem dan menyinkronkan data warga ke Cloud.</string>
+    <string name="retry_action">Muat Ulang</string>
+    <string name="export_ready_title">File Siap Diunduh</string>
+    <string name="export_ready_subtitle">Pilih cara menyimpan atau membagikan laporan kependudukan Anda.</string>
+    <string name="export_save_device">Simpan ke Perangkat</string>
+    <string name="export_share_file">Bagikan / Buka File</string>
+    <string name="export_close">Tutup</string>
+    <string name="export_saved_toast">File berhasil disimpan ke perangkat.</string>
+    <string name="export_failed_toast">Gagal menyimpan file.</string>
+    <string name="print_job_name">Surat_Pengantar_SIPENDUK</string>
+</resources>

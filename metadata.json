@@ -1,0 +1,6 @@
+{
+  "name": "SIPENDUK",
+  "description": "Sistem Pendataan Jiwa Rinci Warga berbasis Android untuk petugas RT, RW, dan kader.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
